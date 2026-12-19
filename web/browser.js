@@ -1,148 +1,29 @@
+// Magik Load Image browser UI + ComfyUI extension registration.
+// ES module loaded alongside state.js and lightbox.js.
+
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-
-const NODE_CLASS = "MagikLoadImage";
-const RECENT_KEY = "magik.loadImage.recentFolders";
-const MAX_RECENT = 8;
-const BATCH_SEP = "\n";
-
-const CSS_HREF = new URL("magik.css", import.meta.url).href;
-if (!document.querySelector(`link[href="${CSS_HREF}"]`)) {
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = CSS_HREF;
-  document.head.appendChild(link);
-}
-
-const THUMB_WIDTH = { "grid-s": 128, "grid-m": 240, "grid-l": 360, list: 72 };
-const SORTS = {
-  "name-asc": { label: "Name ↑", fn: (a, b) => a.name.localeCompare(b.name) },
-  "name-desc": { label: "Name ↓", fn: (a, b) => b.name.localeCompare(a.name) },
-  "date-desc": { label: "Newest", fn: (a, b) => b.mtime - a.mtime },
-  "date-asc": { label: "Oldest", fn: (a, b) => a.mtime - b.mtime },
-  "size-desc": { label: "Largest", fn: (a, b) => b.size - a.size },
-  "size-asc": { label: "Smallest", fn: (a, b) => a.size - b.size },
-  "res-desc": { label: "Resolution ↓", fn: (a, b) => b.width * b.height - a.width * a.height },
-  "res-asc": { label: "Resolution ↑", fn: (a, b) => a.width * a.height - b.width * b.height },
-};
-const VIEWS = { "grid-s": "Grid S", "grid-m": "Grid M", "grid-l": "Grid L", list: "List" };
-const FILTERS = { all: "All", alpha: "Has alpha", noalpha: "No alpha" };
-
-function el(tag, cls, parent, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  if (parent) parent.appendChild(e);
-  return e;
-}
-
-function fmtSize(n) {
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / 1024 / 1024).toFixed(1) + " MB";
-}
-
-function getState(node) {
-  const p = (node.properties ??= {});
-  const defaults = {
-    folder: "",
-    sort: "name-asc",
-    view: "grid-m",
-    search: "",
-    filter: "all",
-    showPreview: true,
-    maskPreview: false,
-    selected: [],
-  };
-  if (!p.magik) p.magik = { ...defaults };
-  for (const k of Object.keys(defaults)) if (!(k in p.magik)) p.magik[k] = defaults[k];
-  return p.magik;
-}
-
-function getRecents() {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY));
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
-}
-
-function pushRecent(folder) {
-  const next = [folder, ...getRecents().filter((f) => f !== folder)].slice(0, MAX_RECENT);
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {}
-}
-
-function splitRel(rel) {
-  const i = rel.lastIndexOf("/");
-  return i >= 0
-    ? { filename: rel.slice(i + 1), subfolder: rel.slice(0, i) }
-    : { filename: rel, subfolder: "" };
-}
-
-function viewUrl(rel, channel) {
-  const { filename, subfolder } = splitRel(rel);
-  const q = new URLSearchParams({ filename, subfolder, type: "input" });
-  if (channel) q.set("channel", channel);
-  return "/view?" + q.toString();
-}
-
-function thumbUrl(rel, w) {
-  return `/magik/input/thumb?path=${encodeURIComponent(rel)}&w=${w}`;
-}
-
-let lightbox = null;
-
-function closeLightbox() {
-  if (!lightbox) return;
-  document.removeEventListener("keydown", lightbox.onKey);
-  lightbox.box.remove();
-  lightbox = null;
-}
-
-function openLightbox(node, rel) {
-  const M = node.__magik;
-  const list = [...M.grid.querySelectorAll(".magik-cell[data-rel]")].map((c) => c.dataset.rel);
-  if (!list.length) return;
-  let idx = Math.max(0, list.indexOf(rel));
-  closeLightbox();
-  const box = el("div", "magik-lightbox", document.body);
-  const img = el("img", "", box);
-  const bar = el("div", "magik-lb-bar", box);
-  const prev = el("button", "magik-lb-btn magik-lb-prev", box, "‹");
-  const next = el("button", "magik-lb-btn magik-lb-next", box, "›");
-  const close = el("button", "magik-lb-close", box, "✕");
-  const show = () => {
-    const r = list[idx];
-    img.src = viewUrl(r);
-    const im = (M.data.images || []).find((x) => x.rel === r);
-    bar.textContent = im
-      ? `${splitRel(r).filename} — ${im.width} × ${im.height} — ${im.format} — ${fmtSize(im.size)}`
-      : splitRel(r).filename;
-  };
-  prev.addEventListener("click", () => {
-    idx = (idx - 1 + list.length) % list.length;
-    show();
-  });
-  next.addEventListener("click", () => {
-    idx = (idx + 1) % list.length;
-    show();
-  });
-  close.addEventListener("click", closeLightbox);
-  box.addEventListener("click", (e) => {
-    if (e.target === box) closeLightbox();
-  });
-  const onKey = (e) => {
-    if (e.key === "Escape") closeLightbox();
-    else if (e.key === "ArrowLeft") prev.click();
-    else if (e.key === "ArrowRight") next.click();
-  };
-  document.addEventListener("keydown", onKey);
-  lightbox = { box, onKey, node };
-  show();
-}
+import {
+  NODE_CLASS,
+  BATCH_SEP,
+  BATCH_WARN_COUNT,
+  BATCH_WARN_BYTES,
+  THUMB_WIDTH,
+  SORTS,
+  VIEWS,
+  FILTERS,
+  el,
+  fmtSize,
+  ratioText,
+  aspectBoxSize,
+  getState,
+  getRecents,
+  pushRecent,
+  splitRel,
+  viewUrl,
+  thumbUrl,
+} from "./state.js";
+import { openLightbox, closeLightboxFor } from "./lightbox.js";
 
 function buildBrowser(node) {
   const imageWidget = node.widgets?.find((w) => w.name === "image");
@@ -154,6 +35,7 @@ function buildBrowser(node) {
     imageWidget,
     data: { images: [], folders: [] },
     cursor: -1,
+    anchorRel: "",
   });
 
   const root = el("div", "magik-browser");
@@ -256,17 +138,40 @@ function buildBrowser(node) {
     return [...list].sort(sorter.fn);
   };
 
+  // Rough RAM estimate for the selected batch: float32 IMAGE (3 channels)
+  // plus float32 MASK per pixel. Based on current-folder metadata only, so
+  // it underestimates animated files and selections from other folders.
+  function batchWarning() {
+    let bytes = 0;
+    for (const rel of state.selected) {
+      const im = (M.data.images || []).find((x) => x.rel === rel);
+      if (im) bytes += im.width * im.height * 3 * 4 + im.width * im.height * 4;
+    }
+    const parts = [];
+    if (state.selected.length > BATCH_WARN_COUNT) parts.push(`${state.selected.length} images`);
+    if (bytes > BATCH_WARN_BYTES) parts.push(`≈ ${fmtSize(bytes)} RAM`);
+    return parts.length ? `⚠ large batch: ${parts.join(", ")}` : null;
+  }
+
   function updateStatus() {
     const total = (M.data.images || []).length;
     const shown = grid.querySelectorAll(".magik-cell[data-rel]").length;
     count.textContent = M.data.error ? "error" : `${shown}/${total} images`;
+    // The warning applies to any selection size: a single very large image
+    // can produce the same output footprint as a big batch.
+    const warn = batchWarning();
     if (state.selected.length === 1) {
       const im = (M.data.images || []).find((x) => x.rel === state.selected[0]);
       selLabel.textContent = im ? `${im.name} — ${im.width} × ${im.height}` : state.selected[0];
+      if (warn) selLabel.textContent += ` — ${warn}`;
+      selLabel.classList.toggle("magik-warn", !!warn);
     } else if (state.selected.length > 1) {
       selLabel.textContent = `${state.selected.length} selected (batch)`;
+      if (warn) selLabel.textContent += ` — ${warn}`;
+      selLabel.classList.toggle("magik-warn", !!warn);
     } else {
       selLabel.textContent = "nothing selected";
+      selLabel.classList.remove("magik-warn");
     }
   }
 
@@ -323,6 +228,7 @@ function buildBrowser(node) {
       const tw = el("div", "magik-thumb", cell);
       const img = el("img", "", tw);
       img.loading = "lazy";
+      img.draggable = false;
       img.alt = im.name;
       img.src = thumbUrl(im.rel, THUMB_WIDTH[state.view] ?? 240);
       img.onerror = () => {
@@ -331,15 +237,34 @@ function buildBrowser(node) {
       };
       el("span", "magik-res", tw, `${im.width} × ${im.height}`);
       if (im.has_alpha) el("span", "magik-alpha", tw, "α");
+      const ar = el("span", "magik-ar", tw);
+      ar.title = `${ratioText(im.width, im.height)} (${im.width}×${im.height})`;
+      const arBox = el("i", "magik-ar-box", ar);
+      const [arW, arH] = aspectBoxSize(im.width, im.height, 22, 14);
+      arBox.style.width = arW + "px";
+      arBox.style.height = arH + "px";
       el("span", "magik-name", cell, im.name);
       cell.title = `${im.name} — ${im.width}×${im.height}, ${im.format}, ${fmtSize(im.size)}`;
       cell.addEventListener("click", (e) => {
-        if (e.ctrlKey || e.metaKey) {
+        const images = visibleImages();
+        const idx = images.findIndex((x) => x.rel === im.rel);
+        const anchorIdx = images.findIndex((x) => x.rel === M.anchorRel);
+        if (e.shiftKey && anchorIdx >= 0 && idx >= 0) {
+          const [lo, hi] = anchorIdx < idx ? [anchorIdx, idx] : [idx, anchorIdx];
+          const range = images.slice(lo, hi + 1).map((x) => x.rel);
+          if (e.ctrlKey || e.metaKey) {
+            state.selected = [...new Set([...state.selected, ...range])];
+          } else {
+            state.selected = range;
+          }
+        } else if (e.ctrlKey || e.metaKey) {
           const i = state.selected.indexOf(im.rel);
           if (i >= 0) state.selected.splice(i, 1);
           else state.selected.push(im.rel);
+          M.anchorRel = im.rel;
         } else {
           state.selected = [im.rel];
+          M.anchorRel = im.rel;
         }
         applySelection();
       });
@@ -347,6 +272,91 @@ function buildBrowser(node) {
     }
     updateStatus();
   }
+
+  // --- drag marquee multi-selection ---
+  // mousedown anywhere in the grid arms a drag; past a small threshold it
+  // becomes a marquee that selects every intersecting cell on release.
+  let drag = null;
+  let suppressClick = false;
+
+  function marqueeRect() {
+    return {
+      x: Math.min(drag.startX, drag.curX),
+      y: Math.min(drag.startY, drag.curY),
+      w: Math.abs(drag.curX - drag.startX),
+      h: Math.abs(drag.curY - drag.startY),
+    };
+  }
+
+  function onDragMove(e) {
+    if (!drag) return;
+    const gRect = grid.getBoundingClientRect();
+    drag.curX = e.clientX - gRect.left + grid.scrollLeft;
+    drag.curY = e.clientY - gRect.top + grid.scrollTop;
+    if (!drag.active) {
+      if (Math.abs(drag.curX - drag.startX) < 4 && Math.abs(drag.curY - drag.startY) < 4) return;
+      drag.active = true;
+      drag.overlay = el("div", "magik-marquee", grid);
+    }
+    const r = marqueeRect();
+    drag.overlay.style.left = r.x + "px";
+    drag.overlay.style.top = r.y + "px";
+    drag.overlay.style.width = r.w + "px";
+    drag.overlay.style.height = r.h + "px";
+    e.preventDefault();
+  }
+
+  function onDragEnd() {
+    window.removeEventListener("mousemove", onDragMove);
+    window.removeEventListener("mouseup", onDragEnd);
+    if (drag?.active) {
+      const r = marqueeRect();
+      const gRect = grid.getBoundingClientRect();
+      const vx = r.x - grid.scrollLeft + gRect.left;
+      const vy = r.y - grid.scrollTop + gRect.top;
+      const vx2 = vx + r.w;
+      const vy2 = vy + r.h;
+      const hits = [];
+      for (const c of grid.querySelectorAll(".magik-cell[data-rel]")) {
+        const cr = c.getBoundingClientRect();
+        if (cr.right >= vx && cr.left <= vx2 && cr.bottom >= vy && cr.top <= vy2) hits.push(c.dataset.rel);
+      }
+      state.selected = drag.additive ? [...new Set([...state.selected, ...hits])] : hits;
+      drag.overlay.remove();
+      suppressClick = true;
+      applySelection();
+    }
+    drag = null;
+  }
+
+  grid.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    const gRect = grid.getBoundingClientRect();
+    drag = {
+      startX: e.clientX - gRect.left + grid.scrollLeft,
+      startY: e.clientY - gRect.top + grid.scrollTop,
+      curX: e.clientX - gRect.left + grid.scrollLeft,
+      curY: e.clientY - gRect.top + grid.scrollTop,
+      additive: e.ctrlKey || e.metaKey,
+      active: false,
+      overlay: null,
+    };
+    window.addEventListener("mousemove", onDragMove);
+    window.addEventListener("mouseup", onDragEnd);
+  });
+  // Swallow the click that follows a marquee drag so it does not re-select
+  // the single cell under the cursor.
+  grid.addEventListener(
+    "click",
+    (e) => {
+      if (suppressClick) {
+        e.stopPropagation();
+        e.preventDefault();
+        suppressClick = false;
+      }
+    },
+    true
+  );
 
   function renderCrumbs() {
     crumbs.innerHTML = "";
@@ -412,6 +422,7 @@ function buildBrowser(node) {
     await loadFolder(state.folder);
     if (last) {
       state.selected = [last];
+      M.anchorRel = last;
       applySelection();
     }
   }
@@ -443,6 +454,7 @@ function buildBrowser(node) {
         else state.selected.push(rel);
       } else {
         state.selected = [rel];
+        M.anchorRel = rel;
       }
       applySelection();
     }
@@ -479,6 +491,7 @@ function buildBrowser(node) {
     const list = visibleImages();
     if (list.length) {
       state.selected = [list[Math.floor(Math.random() * list.length)].rel];
+      M.anchorRel = state.selected[0];
       applySelection();
     }
   });
@@ -514,7 +527,7 @@ function buildBrowser(node) {
   const prevOnRemoved = node.onRemoved?.bind(node);
   node.onRemoved = function (...args) {
     prevOnRemoved?.(...args);
-    if (lightbox?.node === node) closeLightbox();
+    closeLightboxFor(node);
   };
 
   M.loadFolder = loadFolder;
@@ -537,11 +550,15 @@ function initMagik(node) {
 
 app.registerExtension({
   name: "magik.loadImage",
-  async beforeRegisterNodeDef(nodeData) {
+  // Frontend >= 1.61 (ComfyUI 0.49.x) invokes this hook as
+  // (nodeType, nodeData): nodeType is the ComfyNode-derived class (its
+  // .name is the shared base-class name, NOT the node type), nodeData is
+  // the node def. Same convention as the other Magik packs.
+  async beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData.name !== NODE_CLASS) return;
 
-    const onNodeCreated = nodeData.prototype.onNodeCreated;
-    nodeData.prototype.onNodeCreated = function () {
+    const onNodeCreated = nodeType.prototype.onNodeCreated;
+    nodeType.prototype.onNodeCreated = function () {
       onNodeCreated?.apply(this, arguments);
       const node = this;
       queueMicrotask(() => {
@@ -549,8 +566,8 @@ app.registerExtension({
       });
     };
 
-    const onConfigure = nodeData.prototype.onConfigure;
-    nodeData.prototype.onConfigure = function (...args) {
+    const onConfigure = nodeType.prototype.onConfigure;
+    nodeType.prototype.onConfigure = function (...args) {
       onConfigure?.apply(this, args);
       if (this.__magikPending) {
         this.__magikPending = false;

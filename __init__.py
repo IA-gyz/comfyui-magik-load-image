@@ -1,4 +1,7 @@
-from .magik_load_image import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+from .api import register_routes
+from .node import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+
+register_routes()
 
 WEB_DIRECTORY = "./web"
 

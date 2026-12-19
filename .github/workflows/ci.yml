@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Syntax check
+        run: python -m py_compile __init__.py util.py api.py node.py tests/test_magik_load_image.py
+      - name: Install test dependencies
+        # torch is intentionally excluded (too heavy for CI); load_image
+        # execution tests skip automatically when torch is unavailable.
+        run: python -m pip install pillow aiohttp
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
