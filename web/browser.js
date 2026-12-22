@@ -403,6 +403,7 @@ function buildBrowser(node) {
 
   async function uploadFiles(files) {
     let last = null;
+    const failed = [];
     for (const file of files) {
       selLabel.textContent = `Uploading ${file.name}…`;
       try {
@@ -410,13 +411,17 @@ function buildBrowser(node) {
         fd.append("image", file, file.name);
         fd.append("type", "input");
         fd.append("subfolder", state.folder);
-        fd.append("overwrite", "true");
+        // No "overwrite" field: ComfyUI core's collision protection applies.
+        // An identical-hash re-upload is a no-op; different content is saved
+        // as "name (1).ext". UX tradeoff: re-uploading an edited same-name
+        // file now creates a suffixed copy instead of replacing the original.
+        // This restores core's protected behavior.
         const res = await api.fetchApi("/upload/image", { method: "POST", body: fd });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         last = data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
       } catch (err) {
-        selLabel.textContent = `Upload failed: ${file.name} (${err})`;
+        failed.push(`${file.name} (${err})`);
       }
     }
     await loadFolder(state.folder);
@@ -424,6 +429,13 @@ function buildBrowser(node) {
       state.selected = [last];
       M.anchorRel = last;
       applySelection();
+    }
+    if (failed.length) {
+      // loadFolder -> renderGrid -> updateStatus (and applySelection) rewrite
+      // selLabel, so restore the failure summary last: partial upload failures
+      // stay visible after the grid finishes reloading instead of vanishing.
+      selLabel.textContent = `Upload failed: ${failed.join(", ")}`;
+      selLabel.classList.add("magik-warn");
     }
   }
 
